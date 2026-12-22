@@ -189,6 +189,32 @@ config BT_CTLR_PHY_2M
 config BT_TINYCRYPT_ECC
     default y if BT_HCI && !BT_CTLR
 
+config ZMK_STATUS_REPORT
+    bool "Report keyboard status to BLE hosts"
+    depends on !ZMK_SPLIT || ZMK_SPLIT_ROLE_CENTRAL
+    depends on ZMK_BATTERY_REPORTING
+    help
+      Adds a read-only vendor GATT service with the active layers, output,
+      Bluetooth profile, battery levels, split link and caps word state, for a
+      companion app on the host. Only hosts with an encrypted connection can
+      read it. It never carries key presses or held modifiers.
+
+if ZMK_STATUS_REPORT
+
+config ZMK_STATUS_REPORT_DELAY_MS
+    int "Delay before notifying a status change, to send bursts as one"
+    default 10
+
+config ZMK_STATUS_REPORT_THREAD_STACK_SIZE
+    int "Status report thread stack size"
+    default 1024
+
+config ZMK_STATUS_REPORT_THREAD_PRIORITY
+    int "Status report thread priority"
+    default 10
+
+endif # ZMK_STATUS_REPORT
+
 config ZMK_BLE_THREAD_STACK_SIZE
     int "BLE notify thread stack size"
     default 768
