@@ -197,7 +197,8 @@ config ZMK_STATUS_REPORT
       Adds a read-only vendor GATT service with the active layers, output,
       Bluetooth profile, battery levels, split link and caps word state, for a
       companion app on the host. Only hosts with an encrypted connection can
-      read it. It never carries key presses or held modifiers.
+      read it. Active modifiers are included for the host being typed on; no
+      other key presses are ever reported.
 
 if ZMK_STATUS_REPORT
 

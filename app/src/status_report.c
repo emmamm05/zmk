@@ -7,13 +7,14 @@
 /*
  * Status report: what the keyboard is doing, readable and notified over a
  * vendor GATT service, so a companion app on the host can show it. It never
- * carries key presses, key positions or held modifiers, and it accepts no
- * writes.
+ * carries other key presses or key positions, and it accepts no writes. Active
+ * modifiers go only to the host being typed on, which receives them as part of
+ * the key presses anyway.
  *
  * Service f5a3d6c0-6b0e-4d0c-9a53-2f1c8e7b4a10
  * Status  f5a3d6c1-6b0e-4d0c-9a53-2f1c8e7b4a10 (read, notify; encrypted only)
  *
- * Value, 11 bytes, little-endian. Hosts must accept a longer value and ignore
+ * Value, 12 bytes, little-endian. Hosts must accept a longer value and ignore
  * what they don't know; `version` changes only if existing fields do.
  *
  *   0  u8   version         1
@@ -25,6 +26,9 @@
  *   8  u8   host_profile    the profile of the host reading this, 0xFF unknown
  *   9  u8   battery         percent, central half
  *  10  u8   battery_peripheral  percent, 0xFF unknown or not connected
+ *  11  u8   modifiers       held or sticky, as in a HID report (bit 0 left Ctrl
+ *                           ... bit 7 right GUI); 0 unless this host is being
+ *                           typed on. Absent from the first firmware versions.
  *
  * The value differs per connection (host_profile), so each host is notified on
  * its own rather than with a broadcast. A host is being typed on when the
@@ -45,11 +49,14 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #include <zmk/ble.h>
 #include <zmk/endpoints.h>
 #include <zmk/event_manager.h>
+#include <zmk/hid.h>
 #include <zmk/keymap.h>
+#include <zmk/keys.h>
 #include <zmk/events/battery_state_changed.h>
 #include <zmk/events/ble_active_profile_changed.h>
 #include <zmk/events/caps_word_state_changed.h>
 #include <zmk/events/endpoint_changed.h>
+#include <zmk/events/keycode_state_changed.h>
 #include <zmk/events/layer_state_changed.h>
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
@@ -83,10 +90,11 @@ struct status_report {
     uint8_t host_profile;
     uint8_t battery;
     uint8_t battery_peripheral;
+    uint8_t modifiers;
 } __packed;
 
 // The default ATT MTU leaves 20 bytes for a notification.
-BUILD_ASSERT(sizeof(struct status_report) == 11, "status report layout changed");
+BUILD_ASSERT(sizeof(struct status_report) == 12, "status report layout changed");
 
 static atomic_t caps_word_active;
 
@@ -105,6 +113,9 @@ static struct status_report build_report(struct bt_conn *conn) {
 
     if (zmk_endpoints_selected().transport == ZMK_TRANSPORT_BLE) {
         report.flags |= STATUS_FLAG_OUTPUT_BLE;
+        if (host_profile >= 0 && host_profile == zmk_ble_active_profile_index()) {
+            report.modifiers = zmk_hid_get_explicit_mods();
+        }
     }
     if (zmk_ble_active_profile_is_open()) {
         report.flags |= STATUS_FLAG_PROFILE_OPEN;
@@ -178,6 +189,13 @@ static void status_work_cb(struct k_work *work) {
 static K_WORK_DELAYABLE_DEFINE(status_work, status_work_cb);
 
 static int status_report_listener(const zmk_event_t *eh) {
+    // Only modifiers are reported, so other keys must not trigger a report:
+    // its timing would give away that a key was pressed.
+    const struct zmk_keycode_state_changed *keycode = as_zmk_keycode_state_changed(eh);
+    if (keycode && !is_mod(keycode->usage_page, keycode->keycode)) {
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+
     const struct zmk_caps_word_state_changed *caps_word = as_zmk_caps_word_state_changed(eh);
     if (caps_word) {
         atomic_set(&caps_word_active, caps_word->active);
@@ -196,6 +214,7 @@ ZMK_SUBSCRIPTION(status_report, zmk_endpoint_changed);
 ZMK_SUBSCRIPTION(status_report, zmk_ble_active_profile_changed);
 ZMK_SUBSCRIPTION(status_report, zmk_battery_state_changed);
 ZMK_SUBSCRIPTION(status_report, zmk_caps_word_state_changed);
+ZMK_SUBSCRIPTION(status_report, zmk_keycode_state_changed);
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE_CENTRAL_BATTERY_LEVEL_FETCHING)
 ZMK_SUBSCRIPTION(status_report, zmk_peripheral_battery_state_changed);
 #endif
