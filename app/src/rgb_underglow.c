@@ -30,6 +30,7 @@
 
 #include <zmk/rgb_underglow.h>
 #include <zmk/rgb_underglow_layer.h>
+#include <zmk/rgb_underglow_reactive.h>
 
 #include <zmk/activity.h>
 #include <zmk/event_manager.h>
@@ -78,9 +79,20 @@ enum rgb_underglow_effect {
     UNDERGLOW_EFFECT_SWIRL,
 #if IS_ENABLED(UNDERGLOW_LAYER_ENABLED)
     UNDERGLOW_EFFECT_LAYER_INDICATORS,
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_REACTIVE)
+    UNDERGLOW_EFFECT_LAYER_GLOW, // the same, and pressed keys light up
+#endif
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_RIPPLE)
+    UNDERGLOW_EFFECT_LAYER_RIPPLE, // the same, and send out ripples
+#endif
 #endif
     UNDERGLOW_EFFECT_NUMBER // Used to track number of underglow effects
 };
+
+#if IS_ENABLED(UNDERGLOW_LAYER_ENABLED)
+// The layer effects are the last ones.
+static bool is_layer_effect(int effect) { return effect >= UNDERGLOW_EFFECT_LAYER_INDICATORS; }
+#endif
 
 struct rgb_underglow_state {
     struct zmk_led_hsb color;
@@ -232,7 +244,11 @@ static void zmk_rgb_underglow_effect_layer(void) {
 
 static int zmk_led_generate_status(void);
 
-static void zmk_led_write_pixels(void) {
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_REACTIVE)
+static struct led_rgb hex_to_rgb(uint8_t r, uint8_t g, uint8_t b);
+#endif
+
+static void zmk_led_write_pixels_locked(void) {
     static struct led_rgb led_buffer[STRIP_NUM_PIXELS];
     int bat0;
     int blend = 0;
@@ -248,8 +264,11 @@ static void zmk_led_write_pixels(void) {
         blend = zmk_led_generate_status();
     }
 
+    const bool reactive =
+        IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_REACTIVE) && blend == 0 && zmk_rgb_reactive_is_active();
+
     // fast path: no status indicators, battery level OK
-    if (blend == 0 && bat0 >= 20) {
+    if (blend == 0 && bat0 >= 20 && !reactive) {
         led_strip_update_rgb(led_strip, pixels, STRIP_NUM_PIXELS);
         return;
     }
@@ -287,6 +306,20 @@ static void zmk_led_write_pixels(void) {
         }
     }
 
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_REACTIVE)
+    if (reactive && bat0 >= 10) {
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_RIPPLE)
+        const uint32_t ripple = CONFIG_ZMK_RGB_UNDERGLOW_RIPPLE_COLOR;
+#else
+        const uint32_t ripple = 0;
+#endif
+        const uint32_t glow = CONFIG_ZMK_RGB_UNDERGLOW_REACTIVE_COLOR;
+        zmk_rgb_reactive_blend(
+            led_buffer, hex_to_rgb((glow >> 16) & 0xFF, (glow >> 8) & 0xFF, glow & 0xFF),
+            hex_to_rgb((ripple >> 16) & 0xFF, (ripple >> 8) & 0xFF, ripple & 0xFF));
+    }
+#endif
+
     // battery below 20%, reduce LED brightness
     if (bat0 < 20) {
         for (int i = 0; i < STRIP_NUM_PIXELS; i++) {
@@ -305,6 +338,29 @@ static void zmk_led_write_pixels(void) {
         zmk_rgb_set_ext_power();
     }
 }
+
+// Layer changes and animations draw from different threads.
+static K_MUTEX_DEFINE(write_pixels_mutex);
+
+static void zmk_led_write_pixels(void) {
+    k_mutex_lock(&write_pixels_mutex, K_FOREVER);
+    zmk_led_write_pixels_locked();
+    k_mutex_unlock(&write_pixels_mutex);
+}
+
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_REACTIVE)
+bool zmk_rgb_underglow_glow_selected(void) {
+    return state.layer_enabled && state.current_effect >= UNDERGLOW_EFFECT_LAYER_GLOW;
+}
+bool zmk_rgb_underglow_ripple_selected(void) {
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_RIPPLE)
+    return state.layer_enabled && state.current_effect == UNDERGLOW_EFFECT_LAYER_RIPPLE;
+#else
+    return false;
+#endif
+}
+void zmk_rgb_underglow_redraw(void) { zmk_led_write_pixels(); }
+#endif
 
 #define UNDERGLOW_INDICATORS DT_PATH(underglow_indicators)
 
@@ -481,7 +537,7 @@ static void zmk_rgb_underglow_tick(struct k_work *work) {
         zmk_rgb_underglow_effect_swirl();
         break;
 #if IS_ENABLED(UNDERGLOW_LAYER_ENABLED)
-    case UNDERGLOW_EFFECT_LAYER_INDICATORS:
+    default:
         zmk_rgb_underglow_effect_layer();
         break;
 #endif
@@ -612,6 +668,9 @@ void zmk_rgb_set_ext_power(void) {
         c_power = 0;
     }
     int desired_state = state.on || state.status_active;
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_REACTIVE)
+    desired_state = desired_state || zmk_rgb_reactive_is_active();
+#endif
 
 #if IS_ENABLED(CONFIG_ZMK_BATTERY_REPORTING)
     // force power off, when battery low (<10%)
@@ -638,7 +697,7 @@ void zmk_rgb_set_ext_power(void) {
 
 int zmk_rgb_underglow_on(void) {
 #if IS_ENABLED(UNDERGLOW_LAYER_ENABLED)
-    if (state.current_effect == UNDERGLOW_EFFECT_LAYER_INDICATORS) {
+    if (is_layer_effect(state.current_effect)) {
         state.layer_enabled = true;
     }
 #endif
@@ -704,7 +763,12 @@ int zmk_rgb_underglow_select_effect(int effect) {
     state.current_effect = effect;
     state.animation_step = 0;
 #if IS_ENABLED(UNDERGLOW_LAYER_ENABLED)
-    state.layer_enabled = (effect == UNDERGLOW_EFFECT_LAYER_INDICATORS);
+    const bool was_layer_enabled = state.layer_enabled;
+    state.layer_enabled = is_layer_effect(effect);
+    if (was_layer_enabled && !state.layer_enabled) {
+        // Layer colors stop the animation timer, and turn off on a dark layer.
+        zmk_rgb_underglow_transient_on();
+    }
 #endif
     return zmk_rgb_underglow_save_state();
 }
@@ -1028,11 +1092,64 @@ static int rgb_underglow_auto_state(bool target_wake_state) {
     }
 }
 
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_IDLE_ON_USB)
+// Everything here runs on the system work queue: activity and USB changes are
+// raised from it, and the timeout is scheduled on it.
+static bool usb_idle_expired;
+
+static void rgb_underglow_usb_idle_work_cb(struct k_work *work) {
+    usb_idle_expired = true;
+    if (zmk_activity_get_state() != ZMK_ACTIVITY_ACTIVE) {
+        rgb_underglow_auto_state(false);
+    }
+}
+static K_WORK_DELAYABLE_DEFINE(rgb_underglow_usb_idle_work, rgb_underglow_usb_idle_work_cb);
+
+static void rgb_underglow_update_idle(void) {
+    static bool was_powered;
+    const bool powered = zmk_usb_is_powered();
+    const enum zmk_activity_state activity = zmk_activity_get_state();
+
+    // Only a real plug-in starts over: a sleeping host also changes the USB
+    // state, which must not turn the lights back on.
+    if (activity == ZMK_ACTIVITY_ACTIVE || !powered || !was_powered) {
+        k_work_cancel_delayable(&rgb_underglow_usb_idle_work);
+        usb_idle_expired = false;
+    }
+    was_powered = powered;
+
+    if (activity == ZMK_ACTIVITY_IDLE && powered && !usb_idle_expired &&
+        CONFIG_ZMK_RGB_UNDERGLOW_IDLE_ON_USB_TIMEOUT > 0) {
+        // The idle state itself starts ZMK_IDLE_TIMEOUT after the last key.
+        // Does nothing if the timeout is already running.
+        k_work_schedule(&rgb_underglow_usb_idle_work,
+                        K_MSEC(MAX(CONFIG_ZMK_RGB_UNDERGLOW_IDLE_ON_USB_TIMEOUT * MSEC_PER_SEC -
+                                       CONFIG_ZMK_IDLE_TIMEOUT,
+                                   0)));
+    }
+
+    rgb_underglow_auto_state(activity == ZMK_ACTIVITY_ACTIVE ||
+                             (activity == ZMK_ACTIVITY_IDLE && powered && !usb_idle_expired));
+}
+#endif
+
 static int rgb_underglow_event_listener(const zmk_event_t *eh) {
 
 #if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_AUTO_OFF_IDLE)
     if (as_zmk_activity_state_changed(eh)) {
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_IDLE_ON_USB)
+        rgb_underglow_update_idle();
+        return 0;
+#else
         return rgb_underglow_auto_state(zmk_activity_get_state() == ZMK_ACTIVITY_ACTIVE);
+#endif
+    }
+#endif
+
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_IDLE_ON_USB)
+    if (as_zmk_usb_conn_state_changed(eh)) {
+        rgb_underglow_update_idle();
+        return 0;
     }
 #endif
 
@@ -1078,7 +1195,8 @@ ZMK_LISTENER(rgb_underglow, rgb_underglow_event_listener);
 ZMK_SUBSCRIPTION(rgb_underglow, zmk_activity_state_changed);
 #endif
 
-#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_AUTO_OFF_USB)
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_AUTO_OFF_USB) ||                                           \
+    IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_IDLE_ON_USB)
 ZMK_SUBSCRIPTION(rgb_underglow, zmk_usb_conn_state_changed);
 #endif
 

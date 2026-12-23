@@ -368,6 +368,21 @@ config ZMK_RGB_UNDERGLOW_ON_START
 config ZMK_RGB_UNDERGLOW_AUTO_OFF_IDLE
     bool "Turn off RGB underglow when keyboard goes into idle state"
 
+config ZMK_RGB_UNDERGLOW_IDLE_ON_USB
+    bool "Keep RGB underglow on for longer in idle state while powered over USB"
+    depends on ZMK_RGB_UNDERGLOW_AUTO_OFF_IDLE && USB_DEVICE_STACK
+    depends on !ZMK_RGB_UNDERGLOW_AUTO_OFF_USB
+    help
+      Uses ZMK_RGB_UNDERGLOW_IDLE_ON_USB_TIMEOUT instead of ZMK_IDLE_TIMEOUT
+      while USB supplies power, whichever output is selected. Each half of a
+      split keyboard goes by its own USB connection.
+
+config ZMK_RGB_UNDERGLOW_IDLE_ON_USB_TIMEOUT
+    int "Seconds of inactivity before turning RGB underglow off on USB power, 0 for never"
+    depends on ZMK_RGB_UNDERGLOW_IDLE_ON_USB
+    range 0 86400
+    default 600
+
 config ZMK_RGB_UNDERGLOW_AUTO_OFF_USB
     bool "Turn off RGB underglow when USB is disconnected"
     depends on USB_DEVICE_STACK
@@ -375,6 +390,50 @@ config ZMK_RGB_UNDERGLOW_AUTO_OFF_USB
 config EXPERIMENTAL_RGB_LAYER
     bool "Experimental per-key per-layer RGB underglow"
     default n
+
+config ZMK_RGB_UNDERGLOW_REACTIVE
+    bool "Add an effect: per-layer colors with pressed keys lit, on USB power"
+    depends on EXPERIMENTAL_RGB_LAYER && USB_DEVICE_STACK
+
+if ZMK_RGB_UNDERGLOW_REACTIVE
+
+config ZMK_RGB_UNDERGLOW_REACTIVE_FADE_MS
+    int "Milliseconds a released key takes to fade out"
+    range 25 5000
+    default 400
+
+config ZMK_RGB_UNDERGLOW_REACTIVE_COLOR
+    hex "Color of pressed keys, 0xRRGGBB, at the brightness of the layer colors"
+    range 0x000000 0xffffff
+    default 0xffffff
+
+config ZMK_RGB_UNDERGLOW_RIPPLE
+    bool "Add an effect: the same, with a ring of light going out from each key"
+    depends on ZMK_PHYSICAL_LAYOUT_KEY_ROTATION
+    help
+      Needs a physical layout with key positions. On a split keyboard a ripple
+      stays on the half where it started.
+
+if ZMK_RGB_UNDERGLOW_RIPPLE
+
+config ZMK_RGB_UNDERGLOW_RIPPLE_MS
+    int "Milliseconds a ripple lasts"
+    range 100 5000
+    default 600
+
+config ZMK_RGB_UNDERGLOW_RIPPLE_RADIUS
+    int "How far a ripple travels, in hundredths of a key width"
+    range 100 2000
+    default 500
+
+config ZMK_RGB_UNDERGLOW_RIPPLE_COLOR
+    hex "Color of ripples, 0xRRGGBB, at the brightness of the layer colors"
+    range 0x000000 0xffffff
+    default 0x00a0ff
+
+endif # ZMK_RGB_UNDERGLOW_RIPPLE
+
+endif # ZMK_RGB_UNDERGLOW_REACTIVE
 
 endif # ZMK_RGB_UNDERGLOW
 

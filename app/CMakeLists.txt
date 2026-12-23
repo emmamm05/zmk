@@ -25,6 +25,8 @@ zephyr_syscall_header(${APPLICATION_SOURCE_DIR}/include/drivers/ext_power.h)
 target_include_directories(app PRIVATE include)
 target_sources(app PRIVATE src/stdlib.c)
 target_sources(app PRIVATE src/activity.c)
+# Listeners run in this order: before hold-taps, which hold back key positions.
+target_sources_ifdef(CONFIG_ZMK_RGB_UNDERGLOW_REACTIVE app PRIVATE src/rgb_underglow_reactive.c)
 target_sources(app PRIVATE src/behavior.c)
 target_sources_ifdef(CONFIG_ZMK_KSCAN_SIDEBAND_BEHAVIORS app PRIVATE src/kscan_sideband_behaviors.c)
 target_sources(app PRIVATE src/matrix_transform.c)
