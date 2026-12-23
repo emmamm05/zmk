@@ -309,7 +309,7 @@ static void zmk_led_write_pixels_locked(void) {
 #if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_REACTIVE)
     if (reactive && bat0 >= 10) {
 #if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_RIPPLE)
-        const uint32_t ripple = CONFIG_ZMK_RGB_UNDERGLOW_RIPPLE_COLOR;
+        const uint32_t ripple = zmk_rgb_reactive_ripple_color();
 #else
         const uint32_t ripple = 0;
 #endif

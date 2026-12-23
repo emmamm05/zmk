@@ -20,6 +20,7 @@
 #define RGB_EFS_CMD 13
 #define RGB_COLOR_HSB_CMD 14
 #define RGB_STATUS_CMD 15
+#define RGB_RIPPLE_OUTPUT_CMD 16 // sent by the central half, not for keymaps
 
 #define RGB_TOG RGB_TOG_CMD 0
 #define RGB_ON RGB_ON_CMD 0

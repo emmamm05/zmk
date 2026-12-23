@@ -12,6 +12,7 @@
 
 #include <dt-bindings/zmk/rgb.h>
 #include <zmk/rgb_underglow.h>
+#include <zmk/rgb_underglow_reactive.h>
 #include <zmk/keymap.h>
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
@@ -244,6 +245,11 @@ static int on_keymap_binding_pressed(struct zmk_behavior_binding *binding,
                                                               .b = binding->param2 & 0xFF});
     case RGB_STATUS_CMD:
         return zmk_rgb_underglow_status();
+#if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW_RIPPLE)
+    case RGB_RIPPLE_OUTPUT_CMD:
+        zmk_rgb_reactive_set_output(binding->param2);
+        return ZMK_BEHAVIOR_OPAQUE;
+#endif
     }
 
     return -ENOTSUP;

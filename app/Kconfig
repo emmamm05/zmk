@@ -426,10 +426,32 @@ config ZMK_RGB_UNDERGLOW_RIPPLE_RADIUS
     range 100 2000
     default 500
 
-config ZMK_RGB_UNDERGLOW_RIPPLE_COLOR
-    hex "Color of ripples, 0xRRGGBB, at the brightness of the layer colors"
+# Colors are 0xRRGGBB, at the brightness of the layer colors.
+
+config ZMK_RGB_UNDERGLOW_RIPPLE_COLOR_BT1
+    hex "Color of ripples while typing on the first Bluetooth profile"
     range 0x000000 0xffffff
     default 0x00a0ff
+
+config ZMK_RGB_UNDERGLOW_RIPPLE_COLOR_BT2
+    hex "Color of ripples while typing on the second Bluetooth profile"
+    range 0x000000 0xffffff
+    default 0xff6000
+
+config ZMK_RGB_UNDERGLOW_RIPPLE_COLOR_BT3
+    hex "Color of ripples while typing on the third Bluetooth profile"
+    range 0x000000 0xffffff
+    default 0xff2090
+
+config ZMK_RGB_UNDERGLOW_RIPPLE_COLOR_BT4
+    hex "Color of ripples while typing on the fourth Bluetooth profile, and any after it"
+    range 0x000000 0xffffff
+    default 0x00ff30
+
+config ZMK_RGB_UNDERGLOW_RIPPLE_COLOR_USB
+    hex "Color of ripples while typing on USB"
+    range 0x000000 0xffffff
+    default 0xffffff
 
 endif # ZMK_RGB_UNDERGLOW_RIPPLE
 

@@ -17,6 +17,10 @@
 bool zmk_rgb_reactive_is_active(void);
 /** Blend ripples, then the glow of pressed keys, over the pixels of this half. */
 void zmk_rgb_reactive_blend(struct led_rgb *pixels, struct led_rgb glow, struct led_rgb ripple);
+/** Color of ripples for the output being typed on, 0xRRGGBB. */
+uint32_t zmk_rgb_reactive_ripple_color(void);
+/** Tell this half which output is being typed on; a change shows a ripple. */
+void zmk_rgb_reactive_set_output(uint32_t output);
 
 /* Provided by rgb_underglow.c. */
 
